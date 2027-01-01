@@ -1,0 +1,45 @@
+name: Release
+
+# Publish a release for a tag such as v1.0.0, and this adds the JAR files and the Javadoc to it.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up JDK 21
+      uses: actions/setup-java@v4
+      with:
+        java-version: 21
+        distribution: 'temurin'
+        cache: maven
+
+    # The version goes through an environment variable, so that it cannot inject commands.
+    - name: Set version
+      env:
+        VERSION: ${{ inputs.version || github.ref_name }}
+      run: ./mvnw versions:set -DnewVersion="${VERSION#v}" -DgenerateBackupPoms=false -B
+
+    - name: Build, test and generate Javadoc
+      run: ./mvnw clean verify javadoc:aggregate -B
+
+    - name: Collect artifacts
+      run: |
+        mkdir artifacts
+        cp github-reactive-core/target/*.jar github-reactive-starter/target/*.jar artifacts/
+        (cd target/reports/apidocs && zip -qr "$GITHUB_WORKSPACE/artifacts/javadoc.zip" .)
+
+    - name: Add artifacts to the release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ github.event.release.tag_name }}
+      run: gh release upload "$TAG" artifacts/* --clobber
